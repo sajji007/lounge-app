@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.1");
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.2");
         web.addJavascriptInterface(new Bridge(), "LoungeNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.1"; }
+        @JavascriptInterface public String ver() { return "1.2"; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
             if (!panel.matches("rider|owner|kitchen|waiter|dispatch")) return;
@@ -156,6 +156,14 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> { MainActivity.this.startDuty(tok); askBattery(); });
             web.post(() -> web.evaluateJavascript("window.onNativeDuty && onNativeDuty(true)", null));
         }
+        /* v1.2: rider page batata hai kitne order hain + timing (POS settings) */
+        @JavascriptInterface public void setActive(int n) {
+            int was = prefs.getInt("act", 0); prefs.edit().putInt("act", Math.max(0, n)).apply();
+            if ((was > 0) != (n > 0) && prefs.getBoolean("duty", false) && DutyService.running) startService(new Intent(MainActivity.this, DutyService.class).setAction("mode"));
+        }
+        @JavascriptInterface public void setCfg(String js) {
+            try { org.json.JSONObject j = new org.json.JSONObject(js); prefs.edit().putInt("cfg_loc", j.optInt("loc", 30)).putInt("cfg_move", j.optInt("move", 50)).putInt("cfg_safe", j.optInt("safe", 3)).apply(); } catch (Exception e) { }
+        }
         @JavascriptInterface public void setToken(String tok) { if (tok != null && !tok.isEmpty()) prefs.edit().putString("tok", tok).apply(); }
         @JavascriptInterface public void stopDuty() {
             prefs.edit().putBoolean("duty", false).apply();
@@ -178,7 +186,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() { super.onResume(); ensureDuty(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
+    protected void onResume() { super.onResume(); ensureDuty(); web.resumeTimers(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
     @Override
-    protected void onPause() { web.onPause(); super.onPause(); }
+    protected void onPause() { web.onPause(); web.pauseTimers(); super.onPause(); }   /* app peeche = page kuch na poochhe (location service alag chalti hai) */
 }

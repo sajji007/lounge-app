@@ -23,7 +23,10 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import org.json.JSONObject;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
@@ -40,6 +43,8 @@ public class DutyService extends Service implements LocationListener {
     PowerManager.WakeLock wl;
     Location last;
     long lastSent = 0;
+    double[] sentAt = null;   /* v1.2: jahan se aakhri dafa bheja (CFG.move meter hilne par hi agla) */
+    boolean gpsOn = false;
     static volatile boolean running = false;   /* v1.1: service sach mein chal rahi hai ya nahi */
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -62,14 +67,17 @@ public class DutyService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
         running = true;
-        startFg("🟢 Duty ON — location ja rahi hai");
-        startGps();
-        bg.removeCallbacks(tick); bg.post(tick);
+        if ("mode".equals(a)) { applyMode(); return START_STICKY; }
+        startFg(act() > 0 ? "🛵 Order par — location ja rahi hai" : "🟢 Duty ON — order ka intezar");
+        holdWake();
+        final String tok = prefs.getString("tok", "");
+        bg.post(() -> { post(tok, null, true); new Handler(Looper.getMainLooper()).post(this::applyMode); });   /* duty darj + server se "kitne order" */
         return START_STICKY;   // phone ne band kiya to khud dobara chalu
     }
 
     void shutdown() {
         running = false;
+        bg.removeCallbacks(tick); bg.removeCallbacks(idle);
         try { lm.removeUpdates(this); } catch (Exception e) { }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
@@ -94,6 +102,7 @@ public class DutyService extends Service implements LocationListener {
         boolean coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         if (!fine && !coarse) { prefs.edit().putString("err", "Location ki ijazat nahi").apply(); return; }
         try { lm.removeUpdates(this); } catch (Exception e) { }
+        gpsOn = true;
         try { if (fine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10000, 10, this, Looper.getMainLooper()); } catch (Exception e) { }
         try { if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20000, 20, this, Looper.getMainLooper()); } catch (Exception e) { }
         try {   /* shuru mein phone ki aakhri maloom jagah (10 min tak purani) — GPS ke intezar mein khali na rahe */
@@ -112,21 +121,62 @@ public class DutyService extends Service implements LocationListener {
     }
 
     /* har 30 sec: aakhri location bhejo (GPS na mile to bhi "zinda hoon") */
+    int act() { return prefs.getInt("act", 0); }
+    int cfg(String k, int d) { return prefs.getInt("cfg_" + k, d); }
+    void holdWake() {
+        try { PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (wl == null) { wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lounge:duty"); wl.setReferenceCounted(false); }
+            if (!wl.isHeld()) wl.acquire(14 * 3600 * 1000L); } catch (Exception e) { }
+    }
+    /* order hai: GPS + har cfg.loc sec (hile to) bhejo. Order nahi: GPS band, har cfg.safe min sirf poochho "order mila?" */
+    void applyMode() {
+        if (!prefs.getBoolean("duty", false)) return;
+        bg.removeCallbacks(tick); bg.removeCallbacks(idle);
+        if (act() > 0) { if (!gpsOn) { sentAt = null; startGps(); } startFg("🛵 Order par — location ja rahi hai"); bg.postDelayed(tick, 3000); }
+        else { stopGps(); startFg("🟢 Duty ON — order ka intezar (location band)"); bg.postDelayed(idle, cfg("safe", 3) * 60000L); }
+    }
+    void stopGps() { try { if (lm != null) lm.removeUpdates(this); } catch (Exception e) { } gpsOn = false; }
     final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (!prefs.getBoolean("duty", false)) return;
+            if (!prefs.getBoolean("duty", false) || act() <= 0) return;
             Location l = last;
-            if (System.currentTimeMillis() - lastSent >= 25000) post(prefs.getString("tok", ""), l, true);
-            bg.postDelayed(this, 30000);
+            if (l != null && (sentAt == null || dist(sentAt[0], sentAt[1], l.getLatitude(), l.getLongitude()) >= cfg("move", 50))) post(prefs.getString("tok", ""), l, true);
+            bg.postDelayed(this, cfg("loc", 30) * 1000L);
         }
     };
+    final Runnable idle = new Runnable() {
+        @Override public void run() {
+            if (!prefs.getBoolean("duty", false) || act() > 0) return;
+            check(prefs.getString("tok", ""));
+            if (act() > 0) new Handler(Looper.getMainLooper()).post(DutyService.this::applyMode);
+            else bg.postDelayed(this, cfg("safe", 3) * 60000L);
+        }
+    };
+    static double dist(double a, double b, double c, double d) { double R = 6371000, dl = Math.toRadians(c - a), dg = Math.toRadians(d - b), h = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(Math.toRadians(a)) * Math.cos(Math.toRadians(c)) * Math.sin(dg / 2) * Math.sin(dg / 2); return 2 * R * Math.asin(Math.sqrt(h)); }
+    void readResp(HttpURLConnection c) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+            StringBuilder b = new StringBuilder(); String ln; while ((ln = r.readLine()) != null) b.append(ln);
+            JSONObject j = new JSONObject(b.toString()); SharedPreferences.Editor e = prefs.edit();
+            if (j.has("act")) e.putInt("act", j.optInt("act", 0));
+            JSONObject cf = j.optJSONObject("cfg"); if (cf != null) { e.putInt("cfg_loc", cf.optInt("loc", 30)); e.putInt("cfg_move", cf.optInt("move", 50)); e.putInt("cfg_safe", cf.optInt("safe", 3)); }
+            if (j.optBoolean("off", false)) e.putInt("act", 0);
+            e.apply();
+        } catch (Exception e) { }
+    }
+    void check(String tok) {
+        if (tok == null || tok.isEmpty()) return;
+        HttpURLConnection c = null;
+        try { c = (HttpURLConnection) new URL(MainActivity.SITE + "/api/rider/active").openConnection(); c.setConnectTimeout(15000); c.setReadTimeout(15000); c.setRequestProperty("x-rider-token", tok);
+            int code = c.getResponseCode(); if (code == 200) readResp(c); else if (code == 401) { prefs.edit().putBoolean("duty", false).apply(); new Handler(Looper.getMainLooper()).post(this::shutdown); }
+        } catch (Exception e) { } finally { if (c != null) c.disconnect(); }
+    }
 
     @Override
     public void onLocationChanged(Location l) {
         if (last != null && l.getAccuracy() > 100 && last.getAccuracy() < l.getAccuracy() && System.currentTimeMillis() - last.getTime() < 60000) return;   // kharab (network) reading par achhi GPS na badlo
         last = l;
         prefs.edit().putFloat("lat", (float) l.getLatitude()).putFloat("lng", (float) l.getLongitude()).putInt("acc", Math.round(l.getAccuracy())).putLong("fixAt", System.currentTimeMillis()).putString("err", "").apply();
-        if (System.currentTimeMillis() - lastSent >= 25000) { final Location f = l; bg.post(() -> post(prefs.getString("tok", ""), f, true)); }
+        if (act() > 0 && sentAt == null) { final Location f = l; bg.post(() -> post(prefs.getString("tok", ""), f, true)); }
     }
     @Override public void onProviderEnabled(String p) { startGps(); }
     @Override public void onProviderDisabled(String p) { prefs.edit().putString("err", "Phone ki Location (GPS) band hai — ON karein").apply(); }
@@ -150,7 +200,8 @@ public class DutyService extends Service implements LocationListener {
             byte[] body = j.toString().getBytes("UTF-8");
             try (OutputStream o = c.getOutputStream()) { o.write(body); }
             int code = c.getResponseCode();
-            if (code == 200) { lastSent = System.currentTimeMillis(); if (l != null) prefs.edit().putLong("sentAt", lastSent).apply(); }
+            if (code == 200) { lastSent = System.currentTimeMillis(); if (l != null) { sentAt = new double[]{l.getLatitude(), l.getLongitude()}; prefs.edit().putLong("sentAt", lastSent).apply(); }
+                int before = act(); readResp(c); if (duty && (before > 0) != (act() > 0)) new Handler(Looper.getMainLooper()).post(this::applyMode); }
             else if (code == 401 && duty) {   // naya din / PIN badla: duty band, rider dobara login kare
                 prefs.edit().putBoolean("duty", false).putString("err", "Login khatam — app khol kar dobara login karein").apply();
                 new Handler(Looper.getMainLooper()).post(() -> { startFg("⚠ Login khatam — app khol kar dobara login karein"); shutdown(); });
