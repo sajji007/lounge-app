@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.1");
         web.addJavascriptInterface(new Bridge(), "LoungeNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.0"; }
+        @JavascriptInterface public String ver() { return "1.1"; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
             if (!panel.matches("rider|owner|kitchen|waiter|dispatch")) return;
@@ -142,6 +142,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void home() { prefs.edit().putString("panel", "").apply(); web.post(() -> { keepScreen(); web.loadUrl(HOME); }); }
         /* rider.html: Duty shuru / khatam */
         @JavascriptInterface public boolean isDuty() { return prefs.getBoolean("duty", false); }
+        @JavascriptInterface public boolean alive() { return DutyService.running; }
+        /* duty yaad hai lekin service band (phone ne band ki) -> dobara chalu */
+        @JavascriptInterface public void ensure() { runOnUiThread(MainActivity.this::ensureDuty); }
         @JavascriptInterface public void startDuty(String tok) {
             if (tok == null || tok.isEmpty()) return;
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
@@ -165,8 +168,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    void ensureDuty() {
+        if (!prefs.getBoolean("duty", false) || DutyService.running) return;
+        String tok = prefs.getString("tok", "");
+        if (tok.isEmpty()) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        try { startDuty(tok); } catch (Exception e) { }
+    }
+
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
+    protected void onResume() { super.onResume(); ensureDuty(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
     @Override
     protected void onPause() { web.onPause(); super.onPause(); }
 }

@@ -40,6 +40,7 @@ public class DutyService extends Service implements LocationListener {
     PowerManager.WakeLock wl;
     Location last;
     long lastSent = 0;
+    static volatile boolean running = false;   /* v1.1: service sach mein chal rahi hai ya nahi */
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -60,6 +61,7 @@ public class DutyService extends Service implements LocationListener {
             bg.postDelayed(this::shutdown, 1500);
             return START_NOT_STICKY;
         }
+        running = true;
         startFg("🟢 Duty ON — location ja rahi hai");
         startGps();
         bg.removeCallbacks(tick); bg.post(tick);
@@ -67,6 +69,7 @@ public class DutyService extends Service implements LocationListener {
     }
 
     void shutdown() {
+        running = false;
         try { lm.removeUpdates(this); } catch (Exception e) { }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
@@ -93,6 +96,12 @@ public class DutyService extends Service implements LocationListener {
         try { lm.removeUpdates(this); } catch (Exception e) { }
         try { if (fine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10000, 10, this, Looper.getMainLooper()); } catch (Exception e) { }
         try { if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20000, 20, this, Looper.getMainLooper()); } catch (Exception e) { }
+        try {   /* shuru mein phone ki aakhri maloom jagah (10 min tak purani) — GPS ke intezar mein khali na rahe */
+            for (String pv : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+                Location k = lm.getLastKnownLocation(pv);
+                if (k != null && System.currentTimeMillis() - k.getTime() < 600000 && (last == null || k.getAccuracy() < last.getAccuracy())) last = k;
+            }
+        } catch (Exception e) { }
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (wl == null) { wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lounge:duty"); wl.setReferenceCounted(false); }
@@ -153,6 +162,7 @@ public class DutyService extends Service implements LocationListener {
 
     @Override
     public void onDestroy() {
+        running = false;
         try { lm.removeUpdates(this); } catch (Exception e) { }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
         bg.removeCallbacksAndMessages(null);
