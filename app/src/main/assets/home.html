@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#14110F;color:#F5EFE6;font:16px/1.4 system-ui,sans-serif;padding:22px 16px}
+h1{font-size:24px;margin:6px 0 4px}p{color:#A89F94;margin:0 0 18px}
+button{display:flex;align-items:center;gap:14px;width:100%;text-align:left;font:inherit;font-weight:700;font-size:19px;border:1px solid #2E2822;background:#1E1A16;color:#F5EFE6;border-radius:14px;padding:16px;margin:0 0 10px}
+button b{font-size:30px}button span{display:block;font-weight:400;font-size:13px;color:#A89F94}
+.v{font-size:12px;color:#6b625a;margin-top:18px;text-align:center}
+</style>
+</head>
+<body>
+<h1>Lounge Food · Staff</h1>
+<p>Apna kaam chunein. Login wahi naam aur PIN jo Lounge POS mein hai.</p>
+<button data-p="rider"><b>🛵</b><div>Rider<span>Deliveries + Duty (location phone lock par bhi chalti hai)</span></div></button>
+<button data-p="kitchen"><b>🍳</b><div>Kitchen<span>KOT — Start / Tayyar / Served</span></div></button>
+<button data-p="owner"><b>🏠</b><div>Owner<span>Aaj ki sale, orders, riders ka map</span></div></button>
+<button data-p="waiter"><b>🧾</b><div>Waiter<span>Table ka order</span></div></button>
+<button data-p="dispatch"><b>📦</b><div>Dispatch / Packing<span>Tayyar, rider ko dena</span></div></button>
+<div class="v">Lounge Staff app · v1.0<br>Panel badalne ke liye panel ke andar phone ka Back dabayein</div>
+<script>
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { if (window.LoungeNative) LoungeNative.open(b.dataset.p); else location.href = 'https://order.loungefood.pk/' + b.dataset.p; });
+</script>
+</body>
+</html>

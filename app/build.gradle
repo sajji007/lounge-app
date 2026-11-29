@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'pk.loungefood.staff'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'pk.loungefood.staff'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        rel {
+            storeFile file('../lounge-staff.jks')
+            storePassword System.getenv('KS_PASS') ?: 'loungestaff2026'
+            keyAlias 'staff'
+            keyPassword System.getenv('KS_PASS') ?: 'loungestaff2026'
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.rel } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

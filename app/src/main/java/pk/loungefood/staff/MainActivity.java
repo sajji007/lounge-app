@@ -1,0 +1,172 @@
+package pk.loungefood.staff;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/**
+ * Lounge Staff: ek hi app mein Rider / Owner / Kitchen / Waiter / Dispatch panel (order.loungefood.pk).
+ * Rider "Duty shuru" kare to DutyService (foreground) location bhejti rehti hai — phone lock ho tab bhi.
+ */
+public class MainActivity extends Activity {
+    static final String SITE = "https://order.loungefood.pk";
+    static final String HOME = "file:///android_asset/home.html";
+    WebView web;
+    SharedPreferences prefs;
+    String pendingTok = null;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("lounge", MODE_PRIVATE);
+        getWindow().setStatusBarColor(0xFF14110F);
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setGeolocationEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.0");
+        web.addJavascriptInterface(new Bridge(), "LoungeNative");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                askLocation();
+                cb.invoke(origin, true, true);
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String sch = u.getScheme() == null ? "" : u.getScheme();
+                if (sch.equals("file")) return false;
+                if (sch.equals("https") && "order.loungefood.pk".equals(u.getHost())) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { }   // call, Google Maps, WhatsApp
+                return true;
+            }
+        });
+        String last = prefs.getString("panel", "");
+        if (b != null) web.restoreState(b);
+        else web.loadUrl(last.isEmpty() ? HOME : SITE + "/" + last);
+        keepScreen();
+    }
+
+    void keepScreen() {
+        boolean kitchen = "kitchen".equals(prefs.getString("panel", ""));
+        if (kitchen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
+
+    @Override
+    public void onBackPressed() {
+        String u = web.getUrl() == null ? "" : web.getUrl();
+        if (u.startsWith(HOME)) { super.onBackPressed(); return; }
+        if (web.canGoBack() && !isPanelRoot(u)) { web.goBack(); return; }
+        // panel ke shuru par Back = panel badlein (home)
+        web.loadUrl(HOME);
+    }
+
+    boolean isPanelRoot(String u) {
+        String p = u.replace(SITE, "").replaceAll("[?#].*$", "").replaceAll("/$", "");
+        return p.equals("/rider") || p.equals("/owner") || p.equals("/kitchen") || p.equals("/waiter") || p.equals("/dispatch");
+    }
+
+    void askLocation() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            String[] p = Build.VERSION.SDK_INT >= 33
+                ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS}
+                : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
+            requestPermissions(p, 7);
+        }
+    }
+
+    void askBattery() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (Build.VERSION.SDK_INT >= 23 && pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            }
+        } catch (Exception e) { }
+    }
+
+    void startDuty(String tok) {
+        prefs.edit().putString("tok", tok).putBoolean("duty", true).apply();
+        Intent i = new Intent(this, DutyService.class).setAction("start");
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == 7 && pendingTok != null) {
+            boolean ok = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            if (ok) { startDuty(pendingTok); askBattery(); }
+            final boolean fOk = ok;
+            web.post(() -> web.evaluateJavascript("window.onNativeDuty && onNativeDuty(" + fOk + ")", null));
+            pendingTok = null;
+        }
+    }
+
+    class Bridge {
+        @JavascriptInterface public String ver() { return "1.0"; }
+        /* home.html: panel chunein */
+        @JavascriptInterface public void open(String panel) {
+            if (!panel.matches("rider|owner|kitchen|waiter|dispatch")) return;
+            prefs.edit().putString("panel", panel).apply();
+            web.post(() -> { keepScreen(); web.loadUrl(SITE + "/" + panel); });
+        }
+        @JavascriptInterface public void home() { prefs.edit().putString("panel", "").apply(); web.post(() -> { keepScreen(); web.loadUrl(HOME); }); }
+        /* rider.html: Duty shuru / khatam */
+        @JavascriptInterface public boolean isDuty() { return prefs.getBoolean("duty", false); }
+        @JavascriptInterface public void startDuty(String tok) {
+            if (tok == null || tok.isEmpty()) return;
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                pendingTok = tok; runOnUiThread(MainActivity.this::askLocation); return;
+            }
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8));
+            runOnUiThread(() -> { MainActivity.this.startDuty(tok); askBattery(); });
+            web.post(() -> web.evaluateJavascript("window.onNativeDuty && onNativeDuty(true)", null));
+        }
+        @JavascriptInterface public void setToken(String tok) { if (tok != null && !tok.isEmpty()) prefs.edit().putString("tok", tok).apply(); }
+        @JavascriptInterface public void stopDuty() {
+            prefs.edit().putBoolean("duty", false).apply();
+            startService(new Intent(MainActivity.this, DutyService.class).setAction("stop"));
+        }
+        /* aakhri location (rider page par dikhane aur "Delivered" ke saath bhejne ke liye) */
+        @JavascriptInterface public String lastFix() {
+            return "{\"lat\":" + prefs.getFloat("lat", 0) + ",\"lng\":" + prefs.getFloat("lng", 0) + ",\"acc\":" + prefs.getInt("acc", 0)
+                + ",\"at\":" + prefs.getLong("fixAt", 0) + ",\"sent\":" + prefs.getLong("sentAt", 0) + ",\"err\":\"" + prefs.getString("err", "").replace("\"", "'") + "\"}";
+        }
+    }
+
+    @Override
+    protected void onResume() { super.onResume(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
+    @Override
+    protected void onPause() { web.onPause(); super.onPause(); }
+}
