@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.2");
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.3");
         web.addJavascriptInterface(new Bridge(), "LoungeNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -102,6 +102,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* pt 140: duty khud chalu ho sake — location "Allow all the time" (ek dafa poochhte hain) */
+    void askBackground() {
+        if (Build.VERSION.SDK_INT < 29 || prefs.getBoolean("askedBg", false)) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        if (checkSelfPermission("android.permission.ACCESS_BACKGROUND_LOCATION") == PackageManager.PERMISSION_GRANTED) return;
+        prefs.edit().putBoolean("askedBg", true).apply();
+        new android.app.AlertDialog.Builder(this).setTitle("Duty khud chalu ho")
+            .setMessage("Restaurant ke waqt par duty khud ON ho sake, is ke liye agle page par Location mein \"Allow all the time\" chunein.")
+            .setPositiveButton("Theek hai", (d, w) -> { try { requestPermissions(new String[]{"android.permission.ACCESS_BACKGROUND_LOCATION"}, 9); } catch (Exception e) { } })
+            .setNegativeButton("Baad mein", null).show();
+    }
     void askBattery() {
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -132,7 +143,7 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.2"; }
+        @JavascriptInterface public String ver() { return "1.3"; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
             if (!panel.matches("rider|owner|kitchen|waiter|dispatch")) return;
@@ -162,7 +173,9 @@ public class MainActivity extends Activity {
             if ((was > 0) != (n > 0) && prefs.getBoolean("duty", false) && DutyService.running) startService(new Intent(MainActivity.this, DutyService.class).setAction("mode"));
         }
         @JavascriptInterface public void setCfg(String js) {
-            try { org.json.JSONObject j = new org.json.JSONObject(js); prefs.edit().putInt("cfg_loc", j.optInt("loc", 30)).putInt("cfg_move", j.optInt("move", 50)).putInt("cfg_safe", j.optInt("safe", 3)).apply(); } catch (Exception e) { }
+            try { org.json.JSONObject j = new org.json.JSONObject(js); prefs.edit().putInt("cfg_loc", j.optInt("loc", 30)).putInt("cfg_move", j.optInt("move", 50)).putInt("cfg_safe", j.optInt("safe", 3))
+                .putBoolean("cfg_auto", j.optBoolean("auto", false)).putString("cfg_from", j.optString("from", "12:00")).putString("cfg_to", j.optString("to", "00:30")).apply();
+                DutyAlarm.schedule(MainActivity.this); if (j.optBoolean("auto", false)) runOnUiThread(MainActivity.this::askBackground); } catch (Exception e) { }
         }
         @JavascriptInterface public void setToken(String tok) { if (tok != null && !tok.isEmpty()) prefs.edit().putString("tok", tok).apply(); }
         @JavascriptInterface public void stopDuty() {
@@ -186,7 +199,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() { super.onResume(); ensureDuty(); web.resumeTimers(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
+    protected void onResume() { super.onResume(); DutyAlarm.schedule(this); ensureDuty(); web.resumeTimers(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
     @Override
     protected void onPause() { web.onPause(); web.pauseTimers(); super.onPause(); }   /* app peeche = page kuch na poochhe (location service alag chalti hai) */
 }

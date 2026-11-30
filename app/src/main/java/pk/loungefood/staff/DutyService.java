@@ -135,10 +135,13 @@ public class DutyService extends Service implements LocationListener {
         if (act() > 0) { if (!gpsOn) { sentAt = null; startGps(); } startFg("🛵 Order par — location ja rahi hai"); bg.postDelayed(tick, 3000); }
         else { stopGps(); startFg("🟢 Duty ON — order ka intezar (location band)"); bg.postDelayed(idle, cfg("safe", 3) * 60000L); }
     }
+    /* pt 140: duty ka waqt khatam — khud band */
+    void offHours() { prefs.edit().putBoolean("duty", false).apply(); final String tok = prefs.getString("tok", ""); bg.post(() -> post(tok, null, false)); new Handler(Looper.getMainLooper()).postDelayed(this::shutdown, 1500); }
     void stopGps() { try { if (lm != null) lm.removeUpdates(this); } catch (Exception e) { } gpsOn = false; }
     final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!prefs.getBoolean("duty", false) || act() <= 0) return;
+            if (prefs.getBoolean("cfg_auto", false) && !DutyAlarm.inHours(prefs)) { offHours(); return; }
             Location l = last;
             if (l != null && (sentAt == null || dist(sentAt[0], sentAt[1], l.getLatitude(), l.getLongitude()) >= cfg("move", 50))) post(prefs.getString("tok", ""), l, true);
             bg.postDelayed(this, cfg("loc", 30) * 1000L);
@@ -147,6 +150,7 @@ public class DutyService extends Service implements LocationListener {
     final Runnable idle = new Runnable() {
         @Override public void run() {
             if (!prefs.getBoolean("duty", false) || act() > 0) return;
+            if (prefs.getBoolean("cfg_auto", false) && !DutyAlarm.inHours(prefs)) { offHours(); return; }
             check(prefs.getString("tok", ""));
             if (act() > 0) new Handler(Looper.getMainLooper()).post(DutyService.this::applyMode);
             else bg.postDelayed(this, cfg("safe", 3) * 60000L);
@@ -158,9 +162,9 @@ public class DutyService extends Service implements LocationListener {
             StringBuilder b = new StringBuilder(); String ln; while ((ln = r.readLine()) != null) b.append(ln);
             JSONObject j = new JSONObject(b.toString()); SharedPreferences.Editor e = prefs.edit();
             if (j.has("act")) e.putInt("act", j.optInt("act", 0));
-            JSONObject cf = j.optJSONObject("cfg"); if (cf != null) { e.putInt("cfg_loc", cf.optInt("loc", 30)); e.putInt("cfg_move", cf.optInt("move", 50)); e.putInt("cfg_safe", cf.optInt("safe", 3)); }
+            JSONObject cf = j.optJSONObject("cfg"); if (cf != null) { e.putInt("cfg_loc", cf.optInt("loc", 30)); e.putInt("cfg_move", cf.optInt("move", 50)); e.putInt("cfg_safe", cf.optInt("safe", 3)); e.putBoolean("cfg_auto", cf.optBoolean("auto", false)); e.putString("cfg_from", cf.optString("from", "12:00")); e.putString("cfg_to", cf.optString("to", "00:30")); }
             if (j.optBoolean("off", false)) e.putInt("act", 0);
-            e.apply();
+            e.apply(); DutyAlarm.schedule(this);
         } catch (Exception e) { }
     }
     void check(String tok) {
