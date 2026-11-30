@@ -45,6 +45,7 @@ public class DutyService extends Service implements LocationListener {
     long lastSent = 0;
     double[] sentAt = null;   /* v1.2: jahan se aakhri dafa bheja (CFG.move meter hilne par hi agla) */
     boolean gpsOn = false;
+    boolean gpsSlow = false;   /* v1.4: khali waqt GPS aahista (battery bache) */
     static volatile boolean running = false;   /* v1.1: service sach mein chal rahi hai ya nahi */
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -96,15 +97,16 @@ public class DutyService extends Service implements LocationListener {
         else startForeground(1, n);
     }
 
-    void startGps() {
+    void startGps() { startGps(false); }
+    void startGps(boolean slow) {
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         boolean coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         if (!fine && !coarse) { prefs.edit().putString("err", "Location ki ijazat nahi").apply(); return; }
         try { lm.removeUpdates(this); } catch (Exception e) { }
-        gpsOn = true;
-        try { if (fine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10000, 10, this, Looper.getMainLooper()); } catch (Exception e) { }
-        try { if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20000, 20, this, Looper.getMainLooper()); } catch (Exception e) { }
+        gpsOn = true; gpsSlow = slow;
+        try { if (fine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, slow ? 60000 : 10000, slow ? 30 : 10, this, Looper.getMainLooper()); } catch (Exception e) { }
+        try { if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, slow ? 60000 : 20000, slow ? 30 : 20, this, Looper.getMainLooper()); } catch (Exception e) { }
         try {   /* shuru mein phone ki aakhri maloom jagah (10 min tak purani) — GPS ke intezar mein khali na rahe */
             for (String pv : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
                 Location k = lm.getLastKnownLocation(pv);
@@ -122,6 +124,8 @@ public class DutyService extends Service implements LocationListener {
 
     /* har 30 sec: aakhri location bhejo (GPS na mile to bhi "zinda hoon") */
     int act() { return prefs.getInt("act", 0); }
+    /* v1.4: khali waqt bhi location (har cfg.idle min + restaurant se 150 m hilte hi) — rider map par "ghaib" na ho */
+    boolean idleLoc() { return prefs.getBoolean("cfg_idleLoc", true); }
     int cfg(String k, int d) { return prefs.getInt("cfg_" + k, d); }
     void holdWake() {
         try { PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -132,7 +136,8 @@ public class DutyService extends Service implements LocationListener {
     void applyMode() {
         if (!prefs.getBoolean("duty", false)) return;
         bg.removeCallbacks(tick); bg.removeCallbacks(idle);
-        if (act() > 0) { if (!gpsOn) { sentAt = null; startGps(); } startFg("🛵 Order par — location ja rahi hai"); bg.postDelayed(tick, 3000); }
+        if (act() > 0) { sentAt = null; if (!gpsOn || gpsSlow) startGps(false); startFg("🛵 Order par — location ja rahi hai"); bg.postDelayed(tick, 3000); }
+        else if (idleLoc()) { if (!gpsOn || !gpsSlow) startGps(true); startFg("🟢 Duty ON — order ka intezar (location har " + cfg("idle", 3) + " min)"); bg.postDelayed(idle, 20000); }
         else { stopGps(); startFg("🟢 Duty ON — order ka intezar (location band)"); bg.postDelayed(idle, cfg("safe", 3) * 60000L); }
     }
     /* pt 140: duty ka waqt khatam — khud band */
@@ -151,9 +156,10 @@ public class DutyService extends Service implements LocationListener {
         @Override public void run() {
             if (!prefs.getBoolean("duty", false) || act() > 0) return;
             if (prefs.getBoolean("cfg_auto", false) && !DutyAlarm.inHours(prefs)) { offHours(); return; }
-            check(prefs.getString("tok", ""));
-            if (act() > 0) new Handler(Looper.getMainLooper()).post(DutyService.this::applyMode);
-            else bg.postDelayed(this, cfg("safe", 3) * 60000L);
+            boolean il = idleLoc();
+            if (il && last != null) post(prefs.getString("tok", ""), last, true); else check(prefs.getString("tok", ""));   /* location bhejo (jawab mein "kitne order" bhi) */
+            if (act() > 0 || il != idleLoc()) new Handler(Looper.getMainLooper()).post(DutyService.this::applyMode);
+            else bg.postDelayed(this, (il ? cfg("idle", 3) : cfg("safe", 3)) * 60000L);
         }
     };
     static double dist(double a, double b, double c, double d) { double R = 6371000, dl = Math.toRadians(c - a), dg = Math.toRadians(d - b), h = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(Math.toRadians(a)) * Math.cos(Math.toRadians(c)) * Math.sin(dg / 2) * Math.sin(dg / 2); return 2 * R * Math.asin(Math.sqrt(h)); }
@@ -162,7 +168,7 @@ public class DutyService extends Service implements LocationListener {
             StringBuilder b = new StringBuilder(); String ln; while ((ln = r.readLine()) != null) b.append(ln);
             JSONObject j = new JSONObject(b.toString()); SharedPreferences.Editor e = prefs.edit();
             if (j.has("act")) e.putInt("act", j.optInt("act", 0));
-            JSONObject cf = j.optJSONObject("cfg"); if (cf != null) { e.putInt("cfg_loc", cf.optInt("loc", 30)); e.putInt("cfg_move", cf.optInt("move", 50)); e.putInt("cfg_safe", cf.optInt("safe", 3)); e.putBoolean("cfg_auto", cf.optBoolean("auto", false)); e.putString("cfg_from", cf.optString("from", "12:00")); e.putString("cfg_to", cf.optString("to", "00:30")); }
+            JSONObject cf = j.optJSONObject("cfg"); if (cf != null) { e.putInt("cfg_loc", cf.optInt("loc", 30)); e.putInt("cfg_move", cf.optInt("move", 50)); e.putInt("cfg_safe", cf.optInt("safe", 3)); e.putBoolean("cfg_auto", cf.optBoolean("auto", false)); e.putString("cfg_from", cf.optString("from", "12:00")); e.putString("cfg_to", cf.optString("to", "00:30")); e.putInt("cfg_idle", cf.optInt("idle", 3)); e.putBoolean("cfg_idleLoc", cf.optBoolean("idleLoc", true)); }
             if (j.optBoolean("off", false)) e.putInt("act", 0);
             e.apply(); DutyAlarm.schedule(this);
         } catch (Exception e) { }
@@ -181,8 +187,10 @@ public class DutyService extends Service implements LocationListener {
         last = l;
         prefs.edit().putFloat("lat", (float) l.getLatitude()).putFloat("lng", (float) l.getLongitude()).putInt("acc", Math.round(l.getAccuracy())).putLong("fixAt", System.currentTimeMillis()).putString("err", "").apply();
         if (act() > 0 && sentAt == null) { final Location f = l; bg.post(() -> post(prefs.getString("tok", ""), f, true)); }
+        else if (act() <= 0 && idleLoc() && (sentAt == null || (dist(sentAt[0], sentAt[1], l.getLatitude(), l.getLongitude()) >= 150 && System.currentTimeMillis() - lastSent > 60000))) {   /* khali: pehli dafa / restaurant se nikla */
+            final Location f = l; bg.post(() -> post(prefs.getString("tok", ""), f, true)); }
     }
-    @Override public void onProviderEnabled(String p) { startGps(); }
+    @Override public void onProviderEnabled(String p) { startGps(gpsSlow); }
     @Override public void onProviderDisabled(String p) { prefs.edit().putString("err", "Phone ki Location (GPS) band hai — ON karein").apply(); }
     @Override public void onStatusChanged(String p, int s, Bundle e) { }
 

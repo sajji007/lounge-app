@@ -143,7 +143,8 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.3"; }
+        @JavascriptInterface public String ver() { return "1.4"; }
+        @JavascriptInterface public boolean idleGps() { return true; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
             if (!panel.matches("rider|owner|kitchen|waiter|dispatch")) return;
@@ -174,7 +175,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void setCfg(String js) {
             try { org.json.JSONObject j = new org.json.JSONObject(js); prefs.edit().putInt("cfg_loc", j.optInt("loc", 30)).putInt("cfg_move", j.optInt("move", 50)).putInt("cfg_safe", j.optInt("safe", 3))
-                .putBoolean("cfg_auto", j.optBoolean("auto", false)).putString("cfg_from", j.optString("from", "12:00")).putString("cfg_to", j.optString("to", "00:30")).apply();
+                .putBoolean("cfg_auto", j.optBoolean("auto", false)).putString("cfg_from", j.optString("from", "12:00")).putString("cfg_to", j.optString("to", "00:30")).putInt("cfg_idle", j.optInt("idle", 3)).putBoolean("cfg_idleLoc", j.optBoolean("idleLoc", true)).apply();
                 DutyAlarm.schedule(MainActivity.this); if (j.optBoolean("auto", false)) runOnUiThread(MainActivity.this::askBackground); } catch (Exception e) { }
         }
         @JavascriptInterface public void setToken(String tok) { if (tok != null && !tok.isEmpty()) prefs.edit().putString("tok", tok).apply(); }
