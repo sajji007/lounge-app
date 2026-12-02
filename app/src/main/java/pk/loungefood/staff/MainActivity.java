@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.4"; }
+        @JavascriptInterface public String ver() { return "1.5"; }
         @JavascriptInterface public boolean idleGps() { return true; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {

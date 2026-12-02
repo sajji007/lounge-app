@@ -148,7 +148,7 @@ public class DutyService extends Service implements LocationListener {
             if (!prefs.getBoolean("duty", false) || act() <= 0) return;
             if (prefs.getBoolean("cfg_auto", false) && !DutyAlarm.inHours(prefs)) { offHours(); return; }
             Location l = last;
-            if (l != null && (sentAt == null || dist(sentAt[0], sentAt[1], l.getLatitude(), l.getLongitude()) >= cfg("move", 50))) post(prefs.getString("tok", ""), l, true);
+            if (l != null && (sentAt == null || dist(sentAt[0], sentAt[1], l.getLatitude(), l.getLongitude()) >= cfg("move", 50) || System.currentTimeMillis() - lastSent >= 60000)) post(prefs.getString("tok", ""), l, true);   /* v1.5 (pt 156): khara ho tab bhi har 60 sec — customer ko "aakhri" waqt taaza */
             bg.postDelayed(this, cfg("loc", 30) * 1000L);
         }
     };
