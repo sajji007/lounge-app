@@ -21,7 +21,7 @@ button b{font-size:30px}button span{display:block;font-weight:400;font-size:13px
 <button data-p="waiter"><b>🧾</b><div>Waiter<span>Table ka order</span></div></button>
 <button data-p="dispatch"><b>📦</b><div>Dispatch / Packing<span>Tayyar, rider ko dena</span></div></button>
 <button data-p="store"><b>🏬</b><div>Store<span>Stock dekhna, Issue, Purchase</span></div></button>
-<div class="v">Lounge Staff app · v1.6<br>Panel badalne ke liye panel ke andar phone ka Back dabayein</div>
+<div class="v">Lounge Staff app · v1.7<br>Panel badalne ke liye panel ke andar phone ka Back dabayein</div>
 <script>
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { if (window.LoungeNative) LoungeNative.open(b.dataset.p); else location.href = 'https://order.loungefood.pk/' + b.dataset.p; });
 </script>

@@ -70,6 +70,7 @@ public class DutyService extends Service implements LocationListener {
         running = true;
         if ("mode".equals(a)) { applyMode(); return START_STICKY; }
         startFg(act() > 0 ? "🛵 Order par — location ja rahi hai" : "🟢 Duty ON — order ka intezar");
+        CallLink.start(this, prefs.getString("tok", ""));   /* v1.7 (pt 171): app call ki ghanti (phone lock par bhi) */
         holdWake();
         final String tok = prefs.getString("tok", "");
         bg.post(() -> { post(tok, null, true); new Handler(Looper.getMainLooper()).post(this::applyMode); });   /* duty darj + server se "kitne order" */
@@ -78,6 +79,7 @@ public class DutyService extends Service implements LocationListener {
 
     void shutdown() {
         running = false;
+        CallLink.stopAll();
         bg.removeCallbacks(tick); bg.removeCallbacks(idle);
         try { lm.removeUpdates(this); } catch (Exception e) { }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }

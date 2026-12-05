@@ -13,6 +13,8 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
+import android.media.AudioManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -30,12 +32,16 @@ public class MainActivity extends Activity {
     WebView web;
     SharedPreferences prefs;
     String pendingTok = null;
+    PermissionRequest pendingMic = null;   /* v1.7: app call ka mic */
+    static volatile boolean resumed = false;
+    volatile boolean inCall = false;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("lounge", MODE_PRIVATE);
         getWindow().setStatusBarColor(0xFF14110F);
+        callWake(getIntent());
         web = new WebView(this);
         setContentView(web);
         WebSettings s = web.getSettings();
@@ -44,13 +50,23 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.3");
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.7");
         web.addJavascriptInterface(new Bridge(), "LoungeNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
                 askLocation();
                 cb.invoke(origin, true, true);
+            }
+            @Override
+            public void onPermissionRequest(final PermissionRequest req) {   /* v1.7 (pt 171): app call — sirf mic, sirf apni website */
+                runOnUiThread(() -> {
+                    boolean audio = false; for (String r : req.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) audio = true;
+                    String h = req.getOrigin() == null ? "" : String.valueOf(req.getOrigin().getHost());
+                    if (!audio || !"order.loungefood.pk".equals(h)) { req.deny(); return; }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    else { pendingMic = req; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 77); }
+                });
             }
         });
         web.setWebViewClient(new WebViewClient() {
@@ -69,6 +85,13 @@ public class MainActivity extends Activity {
         else web.loadUrl(last.isEmpty() ? HOME : SITE + "/" + last);
         keepScreen();
     }
+
+    void callWake(Intent i) {   /* v1.7: call ki ghanti se khuli to lock screen ke oopar */
+        if (i == null || i.getIntExtra("call", 0) != 1) return;
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+    }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); callWake(i); }
 
     void keepScreen() {
         boolean kitchen = "kitchen".equals(prefs.getString("panel", ""));
@@ -132,6 +155,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == 77 && pendingMic != null) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) pendingMic.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else pendingMic.deny();
+            pendingMic = null; return;
+        }
         if (code == 7 && pendingTok != null) {
             boolean ok = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -143,7 +170,15 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.5"; }
+        @JavascriptInterface public String ver() { return "1.7"; }
+        /* v1.7 (pt 171): app call */
+        @JavascriptInterface public void callRing(String label) { if (!resumed) CallLink.ring(MainActivity.this, label == null ? "Call" : label); }
+        @JavascriptInterface public void callStop() { CallLink.cancel(MainActivity.this); }
+        @JavascriptInterface public void callOn(boolean on) { inCall = on; runOnUiThread(() -> {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            try { am.setMode(on ? AudioManager.MODE_IN_COMMUNICATION : AudioManager.MODE_NORMAL); if (!on) am.setSpeakerphoneOn(false); } catch (Exception e) { }
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else keepScreen(); }); }
+        @JavascriptInterface public void speaker(boolean on) { runOnUiThread(() -> { try { ((AudioManager) getSystemService(AUDIO_SERVICE)).setSpeakerphoneOn(on); } catch (Exception e) { } }); }
         @JavascriptInterface public boolean idleGps() { return true; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
@@ -200,7 +235,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() { super.onResume(); DutyAlarm.schedule(this); ensureDuty(); web.resumeTimers(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
+    protected void onResume() { super.onResume(); resumed = true; CallLink.cancel(this); DutyAlarm.schedule(this); ensureDuty(); web.resumeTimers(); web.onResume(); web.evaluateJavascript("window.onNativeResume && onNativeResume()", null); }
     @Override
-    protected void onPause() { web.onPause(); web.pauseTimers(); super.onPause(); }   /* app peeche = page kuch na poochhe (location service alag chalti hai) */
+    protected void onPause() { resumed = false; if (!inCall) { web.onPause(); web.pauseTimers(); } super.onPause(); }   /* v1.7: call chal rahi ho to page na ruke */   /* app peeche = page kuch na poochhe (location service alag chalti hai) */
 }
