@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
 
     boolean isPanelRoot(String u) {
         String p = u.replace(SITE, "").replaceAll("[?#].*$", "").replaceAll("/$", "");
-        return p.equals("/rider") || p.equals("/owner") || p.equals("/kitchen") || p.equals("/waiter") || p.equals("/dispatch");
+        return p.equals("/rider") || p.equals("/owner") || p.equals("/kitchen") || p.equals("/waiter") || p.equals("/dispatch") || p.equals("/store");
     }
 
     void askLocation() {
@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean idleGps() { return true; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
-            if (!panel.matches("rider|owner|kitchen|waiter|dispatch")) return;
+            if (!panel.matches("rider|owner|kitchen|waiter|dispatch|store")) return;
             prefs.edit().putString("panel", panel).apply();
             web.post(() -> { keepScreen(); web.loadUrl(SITE + "/" + panel); });
         }
