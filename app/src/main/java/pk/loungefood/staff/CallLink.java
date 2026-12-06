@@ -70,7 +70,7 @@ public class CallLink {
         InputStream in = sock.getInputStream();
         byte[] k = new byte[16]; rnd.nextBytes(k);
         String key = Base64.encodeToString(k, Base64.NO_WRAP);
-        String req = "GET /api/call/ws HTTP/1.1\r\nHost: " + HOST + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nUser-Agent: LoungeStaff/1.7\r\n\r\n";
+        String req = "GET /api/call/ws HTTP/1.1\r\nHost: " + HOST + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nUser-Agent: LoungeStaff/1.8\r\n\r\n";
         out.write(req.getBytes("UTF-8")); out.flush();
         StringBuilder h = new StringBuilder();
         while (!h.toString().endsWith("\r\n\r\n")) { int b = in.read(); if (b < 0) throw new Exception("closed"); h.append((char) b); if (h.length() > 8000) throw new Exception("hdr"); }
@@ -111,7 +111,7 @@ public class CallLink {
         if ("pong".equals(s)) return;
         try {
             JSONObject m = new JSONObject(s); String t = m.optString("t");
-            if ("inv".equals(t)) { if (!MainActivity.resumed) { ringCid = m.optString("cid"); ring(ctx, m.optString("label", "Call")); } }
+            if ("inv".equals(t)) { if (MainActivity.alive && !MainActivity.resumed) {   /* v1.8: app band = ghanti nahi */ ringCid = m.optString("cid"); ring(ctx, m.optString("label", "Call")); } }
             else if (("taken".equals(t) || "end".equals(t) || "rej".equals(t)) && m.optString("cid").equals(ringCid)) { ringCid = null; cancel(ctx); }
         } catch (Exception e) { }
     }

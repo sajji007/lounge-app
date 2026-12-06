@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     String pendingTok = null;
     PermissionRequest pendingMic = null;   /* v1.7: app call ka mic */
     static volatile boolean resumed = false;
+    static volatile boolean alive = false;   /* v1.8: app khuli hai (band / swipe = false) */
+    android.os.PowerManager.WakeLock prox = null;
     volatile boolean inCall = false;
 
     @Override
@@ -42,6 +44,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("lounge", MODE_PRIVATE);
         getWindow().setStatusBarColor(0xFF14110F);
         callWake(getIntent());
+        alive = true;
         web = new WebView(this);
         setContentView(web);
         WebSettings s = web.getSettings();
@@ -50,7 +53,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.7");
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.8");
         web.addJavascriptInterface(new Bridge(), "LoungeNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -86,11 +89,33 @@ public class MainActivity extends Activity {
         keepScreen();
     }
 
+    void route(AudioManager am, boolean spk) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            android.media.AudioDeviceInfo pick = null, ear = null, sp = null;
+            for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                int t = d.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) ear = d;
+                else if (t == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) sp = d;
+                else if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET || t == 26 /* BLE headset */) pick = d;
+            }
+            android.media.AudioDeviceInfo want = spk ? sp : (pick != null ? pick : ear);
+            if (want != null) am.setCommunicationDevice(want);
+        } else {
+            am.setSpeakerphoneOn(spk);
+        }
+    }
+    void proximity(boolean on) {
+        try {
+            if (on) { if (prox == null) { android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE); if (pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) prox = pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "lounge:call"); } if (prox != null && !prox.isHeld()) prox.acquire(60 * 60 * 1000L); }
+            else if (prox != null && prox.isHeld()) prox.release();
+        } catch (Exception e) { }
+    }
     void callWake(Intent i) {   /* v1.7: call ki ghanti se khuli to lock screen ke oopar */
         if (i == null || i.getIntExtra("call", 0) != 1) return;
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
     }
+    @Override protected void onDestroy() { alive = false; try { proximity(false); } catch (Exception e) { } super.onDestroy(); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); callWake(i); }
 
     void keepScreen() {
@@ -170,15 +195,17 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.7"; }
+        @JavascriptInterface public String ver() { return "1.8"; }
         /* v1.7 (pt 171): app call */
         @JavascriptInterface public void callRing(String label) { if (!resumed) CallLink.ring(MainActivity.this, label == null ? "Call" : label); }
         @JavascriptInterface public void callStop() { CallLink.cancel(MainActivity.this); }
+        /* v1.8 (pt 175): asli call jaisa — earpiece (kaan) se awaaz; headphone / bluetooth ho to us se; 🔊 = speaker; kaan se lagao to screen band */
         @JavascriptInterface public void callOn(boolean on) { inCall = on; runOnUiThread(() -> {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-            try { am.setMode(on ? AudioManager.MODE_IN_COMMUNICATION : AudioManager.MODE_NORMAL); if (!on) am.setSpeakerphoneOn(false); } catch (Exception e) { }
+            try { if (on) { am.setMode(AudioManager.MODE_IN_COMMUNICATION); route(am, false); } else { if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); am.setSpeakerphoneOn(false); am.setMode(AudioManager.MODE_NORMAL); } } catch (Exception e) { }
+            proximity(on);
             if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else keepScreen(); }); }
-        @JavascriptInterface public void speaker(boolean on) { runOnUiThread(() -> { try { ((AudioManager) getSystemService(AUDIO_SERVICE)).setSpeakerphoneOn(on); } catch (Exception e) { } }); }
+        @JavascriptInterface public void speaker(boolean on) { runOnUiThread(() -> { try { route((AudioManager) getSystemService(AUDIO_SERVICE), on); } catch (Exception e) { } proximity(inCall && !on); }); }
         @JavascriptInterface public boolean idleGps() { return true; }
         /* home.html: panel chunein */
         @JavascriptInterface public void open(String panel) {
