@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         });
         String last = prefs.getString("panel", "");
         { String ip = getIntent() == null ? null : getIntent().getStringExtra("panel"); if ("owner".equals(ip)) { last = "owner"; prefs.edit().putString("panel", "owner").apply(); b = null; } }   /* v1.9: alert dabaya -> Owner panel */
+        if (b != null) web.restoreState(b);
         else web.loadUrl(last.isEmpty() ? HOME : SITE + "/" + last);
         keepScreen();
     }
