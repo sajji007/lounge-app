@@ -165,11 +165,27 @@ public class DutyService extends Service implements LocationListener {
         }
     };
     static double dist(double a, double b, double c, double d) { double R = 6371000, dl = Math.toRadians(c - a), dg = Math.toRadians(d - b), h = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(Math.toRadians(a)) * Math.cos(Math.toRadians(c)) * Math.sin(dg / 2) * Math.sin(dg / 2); return 2 * R * Math.asin(Math.sqrt(h)); }
+    void newOrderBell(int n) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("neworder") == null) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel("neworder", "Naya order (ghanti)", android.app.NotificationManager.IMPORTANCE_HIGH);
+                ch.enableVibration(true); ch.setVibrationPattern(new long[]{0, 500, 250, 500, 250, 500});
+                ch.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
+                nm.createNotificationChannel(ch);
+            }
+            PendingIntent p = PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "neworder") : new Notification.Builder(this);
+            nb.setContentTitle("🛵 Naya order aaya").setContentText(n > 1 ? n + " naye delivery order" : "Aap ko naya delivery order mila").setSmallIcon(android.R.drawable.ic_dialog_info).setAutoCancel(true).setContentIntent(p);
+            if (Build.VERSION.SDK_INT < 26) nb.setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
+            nm.notify(5, nb.build());
+        } catch (Exception e) { }
+    }
     void readResp(HttpURLConnection c) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
             StringBuilder b = new StringBuilder(); String ln; while ((ln = r.readLine()) != null) b.append(ln);
             JSONObject j = new JSONObject(b.toString()); SharedPreferences.Editor e = prefs.edit();
-            if (j.has("act")) e.putInt("act", j.optInt("act", 0));
+            if (j.has("act")) { int na = j.optInt("act", 0), seen = prefs.getInt("act_seen", 0); e.putInt("act", na).putInt("act_seen", na); if (na > seen && !j.optBoolean("off", false) && j.optBoolean("bell", true)) newOrderBell(na - seen); }   /* v1.9 (pt 206): naya order -> ghanti */
             JSONObject cf = j.optJSONObject("cfg"); if (cf != null) { e.putInt("cfg_loc", cf.optInt("loc", 30)); e.putInt("cfg_move", cf.optInt("move", 50)); e.putInt("cfg_safe", cf.optInt("safe", 3)); e.putBoolean("cfg_auto", cf.optBoolean("auto", false)); e.putString("cfg_from", cf.optString("from", "12:00")); e.putString("cfg_to", cf.optString("to", "00:30")); e.putInt("cfg_idle", cf.optInt("idle", 3)); e.putBoolean("cfg_idleLoc", cf.optBoolean("idleLoc", true)); }
             if (j.optBoolean("off", false)) e.putInt("act", 0);
             e.apply(); DutyAlarm.schedule(this);

@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
             }
         });
         String last = prefs.getString("panel", "");
-        if (b != null) web.restoreState(b);
+        { String ip = getIntent() == null ? null : getIntent().getStringExtra("panel"); if ("owner".equals(ip)) { last = "owner"; prefs.edit().putString("panel", "owner").apply(); b = null; } }   /* v1.9: alert dabaya -> Owner panel */
         else web.loadUrl(last.isEmpty() ? HOME : SITE + "/" + last);
         keepScreen();
     }
@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
     }
     @Override protected void onDestroy() { alive = false; try { proximity(false); } catch (Exception e) { } super.onDestroy(); }
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); callWake(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); callWake(i); if (i != null && "owner".equals(i.getStringExtra("panel"))) { prefs.edit().putString("panel", "owner").apply(); web.post(() -> web.loadUrl(SITE + "/owner")); } }
 
     void keepScreen() {
         boolean kitchen = "kitchen".equals(prefs.getString("panel", ""));
@@ -195,7 +195,19 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.8"; }
+        @JavascriptInterface public String ver() { return "1.9"; }
+        /* v1.9 (pt 205): Owner alerts — app band ho tab bhi notification */
+        @JavascriptInterface public boolean alertsOn() { return prefs.getBoolean("al_on", false) && AlertService.running; }
+        @JavascriptInterface public void setAlerts(String tok, boolean on) {
+            if (on && (tok == null || tok.isEmpty())) return;
+            SharedPreferences.Editor e = prefs.edit().putBoolean("al_on", on); if (on) e.putString("otok", tok).putLong("al_since", System.currentTimeMillis()); e.apply();
+            if (on) {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8));
+                runOnUiThread(() -> { AlertService.start(MainActivity.this); askBattery(); });
+            } else AlertService.stop(MainActivity.this);
+        }
+        @JavascriptInterface public void ownerToken(String tok) { if (tok != null && !tok.isEmpty() && prefs.getBoolean("al_on", false)) { prefs.edit().putString("otok", tok).apply(); if (!AlertService.running) runOnUiThread(() -> AlertService.start(MainActivity.this)); } }
         /* v1.7 (pt 171): app call */
         @JavascriptInterface public void callRing(String label) { if (!resumed) CallLink.ring(MainActivity.this, label == null ? "Call" : label); }
         @JavascriptInterface public void callStop() { CallLink.cancel(MainActivity.this); }
