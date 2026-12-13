@@ -196,7 +196,14 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.9"; }
+        @JavascriptInterface public String ver() { return "1.10"; }
+        /* v1.10 (pt 220): rider apni ghanti ki awaaz khud chune */
+        @JavascriptInterface public void bellSettings() { runOnUiThread(() -> { try {
+            if (Build.VERSION.SDK_INT >= 26) { android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+              if (nm.getNotificationChannel(DutyService.BELL_CH) == null) { android.app.NotificationChannel ch = new android.app.NotificationChannel(DutyService.BELL_CH, "Naya order (ghanti)", android.app.NotificationManager.IMPORTANCE_HIGH); ch.enableVibration(true); ch.setVibrationPattern(new long[]{0, 180, 120, 180}); nm.createNotificationChannel(ch); }
+              startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, DutyService.BELL_CH)); }
+            else startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(android.net.Uri.parse("package:" + getPackageName())));
+          } catch (Exception e) { } }); }
         /* v1.9 (pt 205): Owner alerts — app band ho tab bhi notification */
         @JavascriptInterface public boolean alertsOn() { return prefs.getBoolean("al_on", false) && AlertService.running; }
         @JavascriptInterface public void setAlerts(String tok, boolean on) {

@@ -165,17 +165,19 @@ public class DutyService extends Service implements LocationListener {
         }
     };
     static double dist(double a, double b, double c, double d) { double R = 6371000, dl = Math.toRadians(c - a), dg = Math.toRadians(d - b), h = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(Math.toRadians(a)) * Math.cos(Math.toRadians(c)) * Math.sin(dg / 2) * Math.sin(dg / 2); return 2 * R * Math.asin(Math.sqrt(h)); }
+    static final String BELL_CH = "neworder2";
     void newOrderBell(int n) {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("neworder") == null) {
-                android.app.NotificationChannel ch = new android.app.NotificationChannel("neworder", "Naya order (ghanti)", android.app.NotificationManager.IMPORTANCE_HIGH);
-                ch.enableVibration(true); ch.setVibrationPattern(new long[]{0, 500, 250, 500, 250, 500});
-                ch.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
+            if (Build.VERSION.SDK_INT >= 26) { try { nm.deleteNotificationChannel("neworder"); } catch (Exception e) { }   /* v1.10 (pt 220): purani lambi alarm tone hatao */
+              if (nm.getNotificationChannel(BELL_CH) == null) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(BELL_CH, "Naya order (ghanti)", android.app.NotificationManager.IMPORTANCE_HIGH);
+                ch.enableVibration(true); ch.setVibrationPattern(new long[]{0, 180, 120, 180});   /* chhota */
+                ch.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());   /* phone ki apni notification tone */
                 nm.createNotificationChannel(ch);
-            }
+              } }
             PendingIntent p = PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "neworder") : new Notification.Builder(this);
+            Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, BELL_CH) : new Notification.Builder(this);
             nb.setContentTitle("🛵 Naya order aaya").setContentText(n > 1 ? n + " naye delivery order" : "Aap ko naya delivery order mila").setSmallIcon(android.R.drawable.ic_dialog_info).setAutoCancel(true).setContentIntent(p);
             if (Build.VERSION.SDK_INT < 26) nb.setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
             nm.notify(5, nb.build());
