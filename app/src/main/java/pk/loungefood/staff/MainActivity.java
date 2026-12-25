@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.8");
+        s.setUserAgentString(s.getUserAgentString() + " LoungeStaff/1.11");
         web.addJavascriptInterface(new Bridge(), "LoungeNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -185,6 +185,7 @@ public class MainActivity extends Activity {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) pendingMic.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else pendingMic.deny();
             pendingMic = null; return;
         }
+        if (code == 91) { web.post(() -> web.evaluateJavascript("window.onNativeResume && onNativeResume()", null)); return; }
         if (code == 7 && pendingTok != null) {
             boolean ok = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -196,7 +197,18 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
-        @JavascriptInterface public String ver() { return "1.10"; }
+        @JavascriptInterface public String ver() { return "1.11"; }
+        /* v1.11 (pt 291): Caller ID setup (assets/cid.html) */
+        @JavascriptInterface public void openCid() { prefs.edit().putString("panel", "").apply(); web.post(() -> { keepScreen(); web.loadUrl("file:///android_asset/cid.html"); }); }
+        @JavascriptInterface public String cidGet() {
+            return "{\"code\":" + CallerId.q(prefs.getString("cid_code", "")) + ",\"lan\":" + CallerId.q(prefs.getString("cid_lan", "")) + ",\"on\":" + prefs.getBoolean("cid_on", false)
+                + ",\"perm\":" + cidPerm() + ",\"last\":" + prefs.getLong("cid_last", 0) + ",\"lastOk\":" + prefs.getBoolean("cid_lastOk", false) + "}";
+        }
+        @JavascriptInterface public void cidSave(String code, String lan, boolean on) {
+            prefs.edit().putString("cid_code", code == null ? "" : code.trim().toUpperCase()).putString("cid_lan", lan == null ? "" : lan.trim()).putBoolean("cid_on", on).apply();
+            if (on && !cidPerm()) runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG}, 91));
+        }
+        @JavascriptInterface public void cidTest() { new Thread(() -> { boolean ok = CallerId.send(MainActivity.this, "03000000000", "t" + System.currentTimeMillis(), "TEST"); web.post(() -> web.evaluateJavascript("window.onCidTest && onCidTest(" + ok + ")", null)); }).start(); }
         /* v1.10 (pt 220): rider apni ghanti ki awaaz khud chune */
         @JavascriptInterface public void bellSettings() { runOnUiThread(() -> { try {
             if (Build.VERSION.SDK_INT >= 26) { android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -271,6 +283,8 @@ public class MainActivity extends Activity {
                 + ",\"at\":" + prefs.getLong("fixAt", 0) + ",\"sent\":" + prefs.getLong("sentAt", 0) + ",\"err\":\"" + prefs.getString("err", "").replace("\"", "'") + "\"}";
         }
     }
+
+    boolean cidPerm() { return checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED; }
 
     void ensureDuty() {
         if (!prefs.getBoolean("duty", false) || DutyService.running) return;

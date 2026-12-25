@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#14110F;color:#F5EFE6;font:16px/1.4 system-ui,sans-serif;padding:22px 16px}
+h1{font-size:23px;margin:6px 0 4px}p,.m{color:#A89F94;margin:0 0 14px;font-size:14px}
+label{display:block;font-weight:700;margin:12px 0 4px}input{width:100%;font:inherit;font-size:20px;padding:12px;border-radius:12px;border:1px solid #2E2822;background:#1E1A16;color:#F5EFE6;letter-spacing:1px}
+button{width:100%;font:inherit;font-weight:700;font-size:18px;border:0;border-radius:14px;padding:15px;margin:10px 0 0;background:#F59E0B;color:#14110F}
+button.s{background:#1E1A16;color:#F5EFE6;border:1px solid #2E2822}
+.st{margin-top:14px;padding:12px;border-radius:12px;background:#1E1A16;font-size:14px}
+.ok{color:#4ade80}.bad{color:#f87171}
+</style>
+</head>
+<body>
+<h1>📞 Call phone (Caller ID)</h1>
+<p>Is phone par customer ki call aaye to number POS par khud aa jayega (purana customer ho to naam, address, udhaar). Sirf <b>delivery wale phone</b> par ON karein.</p>
+<div class="m">POS → ⚙ Features → 📞 Caller ID ON → <b>🔑 Phone jorne ka code</b></div>
+<label>Code (POS wala)</label><input id="code" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="ABCD2345">
+<label>Main PC address <span style="font-weight:400;color:#A89F94">(optional — Wi-Fi par tez)</span></label><input id="lan" inputmode="url" autocomplete="off" placeholder="192.168.1.5:8080">
+<button id="save">✅ Save — Caller ID ON</button>
+<button class="s" id="test">🧪 Test call bhejein</button>
+<button class="s" id="off">⛔ Caller ID OFF</button>
+<button class="s" id="back">← Wapas</button>
+<div class="st" id="st"></div>
+<script>
+const N = window.LoungeNative, $ = i => document.getElementById(i);
+function show() { let c = {}; try { c = JSON.parse(N.cidGet()); } catch (e) {}
+  $('code').value = c.code || ''; $('lan').value = c.lan || '';
+  $('st').innerHTML = (c.on ? '<b class="ok">● Caller ID ON</b>' : '<b class="bad">● Caller ID OFF</b>') + '<br>Phone ki ijazat: ' + (c.perm ? '<span class="ok">✔ mili hui</span>' : '<span class="bad">✘ nahi — Save dabayein aur Allow karein</span>') +
+    (c.last ? '<br>Aakhri call bheji: ' + new Date(c.last).toLocaleTimeString() + (c.lastOk ? ' <span class="ok">✔ pohanchi</span>' : ' <span class="bad">✘ nahi pohanchi</span>') : ''); }
+$('save').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length < 6) { $('st').innerHTML = '<b class="bad">Code likhein (POS se)</b>'; return; } N.cidSave(c, $('lan').value.trim(), true); setTimeout(show, 600); };
+$('off').onclick = () => { N.cidSave($('code').value.trim().toUpperCase(), $('lan').value.trim(), false); show(); };
+$('test').onclick = () => { $('st').innerHTML = '⏳ bhej rahe hain…'; N.cidTest(); };
+$('back').onclick = () => N.home();
+window.onCidTest = ok => { show(); $('st').innerHTML += ok ? '<br><b class="ok">✔ Test pohancha — POS par popup "TEST" dekhein</b>' : '<br><b class="bad">✘ Nahi pohancha — code / internet / Main PC check karein</b>'; };
+window.onNativeResume = show; show();
+</script>
+</body>
+</html>

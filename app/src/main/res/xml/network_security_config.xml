@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.11 (pt 291): Caller ID restaurant ke Wi-Fi par Main PC (http://192.168.x.x) ko seedha bhejta hai. Website hamesha https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
