@@ -202,11 +202,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openCid() { prefs.edit().putString("panel", "").apply(); web.post(() -> { keepScreen(); web.loadUrl("file:///android_asset/cid.html"); }); }
         @JavascriptInterface public String cidGet() {
             return "{\"code\":" + CallerId.q(prefs.getString("cid_code", "")) + ",\"lan\":" + CallerId.q(prefs.getString("cid_lan", "")) + ",\"on\":" + prefs.getBoolean("cid_on", false)
-                + ",\"perm\":" + cidPerm() + ",\"last\":" + prefs.getLong("cid_last", 0) + ",\"lastOk\":" + prefs.getBoolean("cid_lastOk", false) + "}";
+                + ",\"perm\":" + cidPerm() + ",\"last\":" + prefs.getLong("cid_last", 0) + ",\"lastOk\":" + prefs.getBoolean("cid_lastOk", false)
+                + ",\"sms\":" + prefs.getBoolean("sms_on", false) + ",\"smsPerm\":" + (checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) + ",\"smsSeen\":" + prefs.getLong("sms_seen", 0) + ",\"smsSent\":" + prefs.getInt("sms_sent", 0) + ",\"smsSt\":" + CallerId.q(prefs.getString("sms_st", "")) + "}";
         }
         @JavascriptInterface public void cidSave(String code, String lan, boolean on) {
             prefs.edit().putString("cid_code", code == null ? "" : code.trim().toUpperCase()).putString("cid_lan", lan == null ? "" : lan.trim()).putBoolean("cid_on", on).apply();
             if (on && !cidPerm()) runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG}, 91));
+        }
+        /* v1.12 (4.5.18 pt 297): udhaar SMS isi phone se */
+        @JavascriptInterface public void smsSave(boolean on) {
+            prefs.edit().putBoolean("sms_on", on).apply();
+            runOnUiThread(() -> { if (on) { if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.SEND_SMS}, 92); SmsService.start(MainActivity.this); askBattery(); } else SmsService.stop(MainActivity.this); });
         }
         @JavascriptInterface public void cidTest() { new Thread(() -> { boolean ok = CallerId.send(MainActivity.this, "03000000000", "t" + System.currentTimeMillis(), "TEST"); web.post(() -> web.evaluateJavascript("window.onCidTest && onCidTest(" + ok + ")", null)); }).start(); }
         /* v1.10 (pt 220): rider apni ghanti ki awaaz khud chune */

@@ -23,18 +23,25 @@ button.s{background:#1E1A16;color:#F5EFE6;border:1px solid #2E2822}
 <button id="save">✅ Save — Caller ID ON</button>
 <button class="s" id="test">🧪 Test call bhejein</button>
 <button class="s" id="off">⛔ Caller ID OFF</button>
+<h1 style="margin-top:22px">📱 Udhaar SMS</h1><p>POS par udhaar lage / wasooli ho to customer ko SMS isi phone ke SIM se. Upar wala code aur <b>Main PC address</b> zaroori (Wi-Fi). POS → Features → 📱 SMS bhi ON ho.</p>
+<button id="smsOn">📱 Udhaar SMS ON</button>
+<button class="s" id="smsOff">⛔ Udhaar SMS OFF</button>
+<div class="st" id="smsSt"></div>
 <button class="s" id="back">← Wapas</button>
 <div class="st" id="st"></div>
 <script>
-const N = window.LoungeNative, $ = i => document.getElementById(i);
+const N = window.LoungeNative, $ = i => document.getElementById(i), esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function show() { let c = {}; try { c = JSON.parse(N.cidGet()); } catch (e) {}
   $('code').value = c.code || ''; $('lan').value = c.lan || '';
+  $('smsSt').innerHTML = (c.sms ? '<b class="ok">● Udhaar SMS ON</b>' : '<b class="bad">● Udhaar SMS OFF</b>') + '<br>SMS ki ijazat: ' + (c.smsPerm ? '<span class="ok">✔</span>' : '<span class="bad">✘ nahi — ON dabayein aur Allow</span>') + (c.smsSeen ? '<br>Main PC: ' + esc(c.smsSt || '') + ' (' + new Date(c.smsSeen).toLocaleTimeString() + ')' : (c.sms ? '<br>' + esc(c.smsSt || 'Main PC se abhi rabta nahi') : '')) + '<br>Ab tak bheje: ' + (c.smsSent || 0);
   $('st').innerHTML = (c.on ? '<b class="ok">● Caller ID ON</b>' : '<b class="bad">● Caller ID OFF</b>') + '<br>Phone ki ijazat: ' + (c.perm ? '<span class="ok">✔ mili hui</span>' : '<span class="bad">✘ nahi — Save dabayein aur Allow karein</span>') +
     (c.last ? '<br>Aakhri call bheji: ' + new Date(c.last).toLocaleTimeString() + (c.lastOk ? ' <span class="ok">✔ pohanchi</span>' : ' <span class="bad">✘ nahi pohanchi</span>') : ''); }
 $('save').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length < 6) { $('st').innerHTML = '<b class="bad">Code likhein (POS se)</b>'; return; } N.cidSave(c, $('lan').value.trim(), true); setTimeout(show, 600); };
 $('off').onclick = () => { N.cidSave($('code').value.trim().toUpperCase(), $('lan').value.trim(), false); show(); };
 $('test').onclick = () => { $('st').innerHTML = '⏳ bhej rahe hain…'; N.cidTest(); };
 $('back').onclick = () => N.home();
+$('smsOn').onclick = () => { if (!$('lan').value.trim()) { $('smsSt').innerHTML = '<b class="bad">Pehle Main PC address likh kar Save karein</b>'; return; } N.cidSave($('code').value.trim().toUpperCase(), $('lan').value.trim(), true); N.smsSave(true); setTimeout(show, 900); };
+$('smsOff').onclick = () => { N.smsSave(false); setTimeout(show, 500); };
 window.onCidTest = ok => { show(); $('st').innerHTML += ok ? '<br><b class="ok">✔ Test pohancha — POS par popup "TEST" dekhein</b>' : '<br><b class="bad">✘ Nahi pohancha — code / internet / Main PC check karein</b>'; };
 window.onNativeResume = show; show();
 </script>

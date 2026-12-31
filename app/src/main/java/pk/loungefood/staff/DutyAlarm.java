@@ -71,6 +71,7 @@ public class DutyAlarm extends BroadcastReceiver {
             else if (STOP.equals(a) || !inHours(p)) stopDuty(ctx);
         }
         schedule(ctx);
-        if (p.getBoolean("al_on", false) && !AlertService.running && !STOP.equals(a) && !START.equals(a)) AlertService.start(ctx);   /* v1.9: phone restart ke baad alerts dobara */
+        if (p.getBoolean("al_on", false) && !AlertService.running && !STOP.equals(a) && !START.equals(a)) AlertService.start(ctx);
+        if (p.getBoolean("sms_on", false) && !SmsService.running && !STOP.equals(a) && !START.equals(a)) SmsService.start(ctx);   /* v1.12: restart ke baad SMS */   /* v1.9: phone restart ke baad alerts dobara */
     }
 }
